@@ -1,0 +1,592 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Yellow Car Detector</title>
+  <meta name="description" content="Mobile-first realtime yellow detector with clean fullscreen camera mode." />
+  <style>
+    :root {
+      --bg: #0b0c10;
+      --panel: #11131a;
+      --text: #e8e8e8;
+      --muted: #9aa3af;
+      --accent: #ffd200;
+      --accent-2: #ffbf00;
+      --good: #34d399;
+      --bad: #ef4444;
+      --border: rgba(255,255,255,0.08);
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, 'Helvetica Neue', Arial;
+      background: radial-gradient(1100px 800px at 80% -10%, #1b1e29 0%, var(--bg) 50%);
+      color: var(--text);
+      overflow-x: hidden;
+    }
+    .container {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: env(safe-area-inset-top) 12px env(safe-area-inset-bottom);
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+
+    /* Camera card (dominant on mobile) */
+    .camera-card {
+      background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.0));
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+    }
+    .camera-head {
+      display:flex; align-items:center; justify-content:space-between;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(255, 210, 0, 0.06);
+    }
+    .title { margin:0; font-weight:600; }
+    .video-wrap {
+      position: relative;
+      width: 100%;
+      height: 60vh; /* dominant on phones */
+      background: #000;
+      touch-action: none;
+    }
+    video {
+      position:absolute; inset:0;
+      width:100%; height:100%; object-fit: cover; background:#000;
+    }
+    canvas.overlay { position:absolute; inset:0; pointer-events:none; }
+
+    .legend {
+      padding: 6px 12px 10px;
+      font-size: 12px; color: var(--muted);
+      display:flex; align-items:center; gap:8px;
+    }
+    .legend .dot { width:10px; height:10px; border-radius:999px; background: var(--accent); display:inline-block; }
+
+    .panel {
+      background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.0));
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+      overflow: hidden;
+    }
+    .panel h2 {
+      margin: 0;
+      padding: 12px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.02);
+      font-weight: 600;
+    }
+    .controls {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      padding: 12px;
+    }
+    @media (max-width: 480px) {
+      .controls { grid-template-columns: 1fr; }
+    }
+    button, select, input[type="range"] {
+      border-radius: 12px;
+      border: 1px solid rgba(255,255,255,0.14);
+      padding: 14px 14px; /* bigger for touch */
+      background: #151826;
+      color: var(--text);
+      font-size: 16px;
+      outline: none;
+    }
+    button { cursor: pointer; font-weight: 700; letter-spacing:.2px; }
+    .btn-primary { border-color: rgba(255,210,0,0.5); background: #1a1830; }
+    .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+    .stack { display:flex; flex-direction:column; gap:6px; }
+    label { color: var(--muted); font-size: 13px; }
+
+    .meter { height: 12px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; }
+    .meter > span { display:block; height:100%; width:0%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width .2s linear; }
+
+    .stat {
+      padding: 12px;
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+    }
+    .stat .item {
+      background: rgba(255,255,255,0.03);
+      border: 1px solid var(--border);
+      padding: 12px;
+      border-radius: 12px;
+    }
+    .badge {
+      display:inline-flex; align-items:center; gap:8px;
+      padding: 8px 12px; border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.15);
+      background: rgba(255, 210, 0, 0.1);
+      font-weight:700;
+    }
+    .swatch { width: 24px; height: 24px; border-radius: 6px; border:1px solid rgba(255,255,255,0.5); }
+    .small { font-size: 12px; color: var(--muted); }
+    .footnote { color: var(--muted); font-size: 12px; padding: 8px 12px 14px; }
+
+    /* Desktop/tablet two-column layout */
+    @media (min-width: 900px) {
+      .container { grid-template-columns: 1.2fr 1fr; gap: 16px; }
+      .video-wrap { height: 65vh; }
+    }
+
+    /* Fullscreen mode: clean camera only */
+    .fs .panel,
+    .fs .camera-head,
+    .fs .legend {
+      display: none !important;
+    }
+    .fs .container {
+      padding: 0 !important;
+      max-width: 100% !important;
+      gap: 0 !important;
+    }
+    .fs .camera-card {
+      border: none !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+    }
+    .fs .video-wrap {
+      height: 100vh !important;
+    }
+    .fs canvas.overlay { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="container" id="container">
+    <section class="camera-card">
+      <div class="camera-head">
+        <h1 class="title">Yellow Car – realtime detector</h1>
+        <div class="row">
+          <button id="startBtn" class="btn-primary">Start Camera</button>
+          <button id="flipBtn">Flip</button>
+          <button id="fsBtn">Fullscreen</button>
+        </div>
+      </div>
+      <div class="video-wrap" id="videoWrap">
+        <video id="video" playsinline muted></video>
+        <canvas class="overlay" id="overlay"></canvas>
+      </div>
+      <div class="legend"><span class="dot"></span> yellow pixels overlay (preview only)</div>
+    </section>
+
+    <section class="panel">
+      <h2>Controls</h2>
+      <div class="controls">
+        <div class="stack">
+          <label>Sensitivity (S threshold): <strong id="sVal">70</strong></label>
+          <input id="sRange" type="range" min="40" max="140" step="2" value="70"/>
+        </div>
+        <div class="stack">
+          <label>Brightness (V threshold): <strong id="vVal">120</strong></label>
+          <input id="vRange" type="range" min="80" max="200" step="2" value="120"/>
+        </div>
+        <div class="stack">
+          <label class="row" style="justify-content:space-between;">
+            <span>ROI mode</span>
+            <input type="checkbox" id="useRoi" style="width:44px;height:24px;appearance:none;background:#1d2235;border-radius:999px;border:1px solid rgba(255,255,255,0.14);position:relative;">
+          </label>
+          <span class="small">Draw a rectangle over the car body (tap-drag on video).</span>
+        </div>
+        <div class="stack">
+          <label>Min yellow coverage: <strong id="minCoverageLabel">5%</strong></label>
+          <input id="minCoverage" type="range" min="0" max="50" step="1" value="5"/>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Result</h2>
+      <div class="stat">
+        <div class="item">
+          <div class="row" style="justify-content:space-between;align-items:center;">
+            <span>Status</span>
+            <span id="statusBadge" class="badge">Inactive</span>
+          </div>
+          <div class="meter" style="margin-top:8px;"><span id="confBar"></span></div>
+          <div class="row" style="justify-content:space-between;margin-top:6px;">
+            <span class="small">Confidence</span>
+            <span id="confText" class="small">0%</span>
+          </div>
+        </div>
+
+        <div class="item">
+          <div class="row" style="align-items:center;justify-content:space-between;">
+            <div class="stack">
+              <span>Dominant HEX</span>
+              <code id="hexCode">—</code>
+              <span class="small">Shade: <strong id="shadeName">—</strong></span>
+            </div>
+            <div class="swatch" id="swatch"></div>
+          </div>
+        </div>
+
+        <div class="item">
+          <div class="stack">
+            <span>Yellow coverage</span>
+            <strong id="coverage">0%</strong>
+            <span class="small">H ∈ [20,38], S ≥ <span id="sVal2">70</span>, V ≥ <span id="vVal2">120</span></span>
+          </div>
+        </div>
+
+        <div class="item">
+          <div class="stack">
+            <span>Dominant HSV</span>
+            <code id="hsvDom">—</code>
+            <span class="small">H 0–179, S 0–255, V 0–255</span>
+          </div>
+        </div>
+      </div>
+      <div class="footnote">Runs fully on-device. Deploy anywhere (Vercel/Netlify/GitHub Pages).</div>
+    </section>
+  </div>
+
+<script>
+(() => {
+  const video = document.getElementById('video');
+  const overlay = document.getElementById('overlay');
+  const startBtn = document.getElementById('startBtn');
+  const flipBtn = document.getElementById('flipBtn');
+  const fsBtn = document.getElementById('fsBtn');
+  const sRange = document.getElementById('sRange');
+  const vRange = document.getElementById('vRange');
+  const sVal = document.getElementById('sVal');
+  const vVal = document.getElementById('vVal');
+  const sVal2 = document.getElementById('sVal2');
+  const vVal2 = document.getElementById('vVal2');
+  const minCoverage = document.getElementById('minCoverage');
+  const minCoverageLabel = document.getElementById('minCoverageLabel');
+
+  const statusBadge = document.getElementById('statusBadge');
+  const confBar = document.getElementById('confBar');
+  const confText = document.getElementById('confText');
+  const hexCodeEl = document.getElementById('hexCode');
+  const shadeNameEl = document.getElementById('shadeName');
+  const swatch = document.getElementById('swatch');
+  const coverageEl = document.getElementById('coverage');
+  const hsvDomEl = document.getElementById('hsvDom');
+  const useRoi = document.getElementById('useRoi');
+  const container = document.getElementById('container');
+  const videoWrap = document.getElementById('videoWrap');
+
+  let currentStream = null;
+  let facingMode = 'environment';
+  let fsMode = false; // if true, we show clean camera (no overlay/UI) and pause analysis
+
+  // ROI selection
+  let roi = null;
+  let dragging = false;
+
+  function clamp(x,a,b){ return Math.max(a, Math.min(b, x)); }
+
+  useRoi.addEventListener('change', () => {
+    if(!useRoi.checked){ roi = null; drawOverlay([]); }
+    useRoi.style.background = useRoi.checked ? '#3b486b' : '#1d2235';
+    useRoi.style.borderColor = useRoi.checked ? 'rgba(255,255,255,0.25)' : 'rgba(255,255,255,0.14)';
+  });
+
+  function resizeOverlay(){
+    const rect = video.getBoundingClientRect();
+    overlay.width = rect.width;
+    overlay.height = rect.height;
+  }
+  window.addEventListener('resize', resizeOverlay);
+
+  async function startCamera(){
+    if(currentStream){ currentStream.getTracks().forEach(t=>t.stop()); currentStream=null; }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false
+      });
+      currentStream = stream;
+      video.srcObject = stream;
+      await video.play();
+      resizeOverlay();
+      status('Running', true);
+      requestAnimationFrame(loop);
+    } catch (e) {
+      alert('Camera error: ' + e.message);
+      status('Error', false);
+    }
+  }
+  function stopCamera(){
+    if(currentStream){ currentStream.getTracks().forEach(t=>t.stop()); currentStream=null; }
+    status('Inactive', false);
+  }
+  function status(text, ok){
+    statusBadge.textContent = text;
+    statusBadge.style.background = ok ? 'rgba(52,211,153,0.15)' : 'rgba(239,68,68,0.12)';
+    statusBadge.style.borderColor = ok ? 'rgba(52,211,153,0.45)' : 'rgba(239,68,68,0.35)';
+  }
+
+  startBtn.addEventListener('click', () => currentStream ? stopCamera() : startCamera());
+  flipBtn.addEventListener('click', () => { facingMode = (facingMode === 'environment') ? 'user' : 'environment'; startCamera(); });
+
+  // Fullscreen toggle
+  async function enterFullscreen(){
+    // try native fullscreen
+    try {
+      if (videoWrap.requestFullscreen) {
+        await videoWrap.requestFullscreen();
+      } else if (videoWrap.webkitRequestFullscreen) {
+        await videoWrap.webkitRequestFullscreen();
+      } else {
+        // fallback: CSS full window
+        container.classList.add('fs');
+      }
+    } catch (e) {
+      // fallback if blocked
+      container.classList.add('fs');
+    }
+    container.classList.add('fs');
+    fsMode = true;
+  }
+  async function exitFullscreen(){
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else if (document.webkitFullscreenElement) document.webkitExitFullscreen();
+    } catch(e) {}
+    container.classList.remove('fs');
+    fsMode = false;
+  }
+  fsBtn.addEventListener('click', async ()=>{
+    if(!fsMode) await enterFullscreen();
+    else await exitFullscreen();
+  });
+
+  // Exit fullscreen on video tap (keeps clean UI)
+  video.addEventListener('click', async ()=>{
+    if(fsMode){ await exitFullscreen(); }
+  });
+
+  // React to browser fullscreen changes
+  document.addEventListener('fullscreenchange', () => {
+    const active = !!document.fullscreenElement;
+    container.classList.toggle('fs', active);
+    fsMode = active;
+  });
+
+  // ROI draw on overlay (tap-drag)
+  overlay.addEventListener('pointerdown', (e)=>{
+    if(!useRoi.checked || fsMode) return;
+    dragging = true;
+    const rect = overlay.getBoundingClientRect();
+    roi = { x: e.clientX - rect.left, y: e.clientY - rect.top, w: 0, h: 0 };
+  });
+  overlay.addEventListener('pointermove', (e)=>{
+    if(!dragging || !useRoi.checked || fsMode) return;
+    const rect = overlay.getBoundingClientRect();
+    roi.w = (e.clientX - rect.left) - roi.x;
+    roi.h = (e.clientY - rect.top) - roi.y;
+    drawOverlay([], roi);
+  });
+  overlay.addEventListener('pointerup', ()=> dragging=false);
+  overlay.addEventListener('pointercancel', ()=> dragging=false);
+  overlay.addEventListener('pointerleave', ()=> dragging=false);
+
+  // Color helpers
+  function rgbToHex(r,g,b){ const h=n=>('0'+n.toString(16)).slice(-2).toUpperCase(); return '#'+h(r)+h(g)+h(b); }
+  function rgbToHsv(r,g,b){
+    const rf=r/255,gf=g/255,bf=b/255;
+    const max=Math.max(rf,gf,bf), min=Math.min(rf,gf,bf), d=max-min;
+    let h=0;
+    if(d===0) h=0;
+    else if(max===rf) h=(60*((gf-bf)/d)+360)%360;
+    else if(max===gf) h=(60*((bf-rf)/d)+120);
+    else h=(60*((rf-gf)/d)+240);
+    const s = max===0 ? 0 : d/max;
+    const v = max;
+    return [ Math.round(h/2), Math.round(s*255), Math.round(v*255) ]; // OpenCV-like
+  }
+  function rgbToXyz(r,g,b){
+    let sr=r/255, sg=g/255, sb=b/255;
+    const lin=u=> u<=0.04045 ? (u/12.92) : Math.pow((u+0.055)/1.055,2.4);
+    sr=lin(sr); sg=lin(sg); sb=lin(sb);
+    const x=sr*0.4124564+sg*0.3575761+sb*0.1804375;
+    const y=sr*0.2126729+sg*0.7151522+sb*0.0721750;
+    const z=sr*0.0193339+sg*0.1191920+sb*0.9503041;
+    return [x,y,z];
+  }
+  function xyzToLab(x,y,z){
+    const Xn=0.95047, Yn=1.0, Zn=1.08883;
+    let fx=x/Xn, fy=y/Yn, fz=z/Zn;
+    const f=t=> t>0.008856 ? Math.cbrt(t) : (7.787*t + 16/116);
+    fx=f(fx); fy=f(fy); fz=f(fz);
+    const L=116*fy-16, a=500*(fx-fy), b=200*(fy-fz);
+    return [L,a,b];
+  }
+  function rgbToLab(r,g,b){ const [x,y,z]=rgbToXyz(r,g,b); return xyzToLab(x,y,z); }
+  function deltaE(l1,a1,b1,l2,a2,b2){ const dl=l1-l2, da=a1-a2, db=b1-b2; return Math.sqrt(dl*dl+da*da+db*db); }
+
+  const NAMED = [
+    { name: 'Canary', hex: '#FFEF00' },
+    { name: 'Lemon', hex: '#FFF44F' },
+    { name: 'School Bus Yellow', hex: '#FFD800' },
+    { name: 'Amber', hex: '#FFBF00' },
+    { name: 'Gold', hex: '#FFD700' },
+    { name: 'Mustard', hex: '#E1AD01' },
+    { name: 'Maize', hex: '#FBEC5D' },
+    { name: 'Jonquil', hex: '#F4CA16' },
+  ];
+  function nearestNamedYellow(r,g,b){
+    const [L1,a1,b1]=rgbToLab(r,g,b);
+    let best=NAMED[0], bestD=1e9;
+    for(const c of NAMED){
+      const v=c.hex.replace('#','');
+      const R=parseInt(v.slice(0,2),16), G=parseInt(v.slice(2,4),16), B=parseInt(v.slice(4,6),16);
+      const [L2,a2,b2]=rgbToLab(R,G,B);
+      const d=deltaE(L1,a1,b1, L2,a2,b2);
+      if(d<bestD){ bestD=d; best=c; }
+    }
+    return { ...best, dE: bestD };
+  }
+
+  // Processing
+  const work = document.createElement('canvas');
+  const wctx = work.getContext('2d', { willReadFrequently: true });
+  let lastT=0;
+
+  function drawOverlay(points, roiRect){
+    const ctx = overlay.getContext('2d');
+    ctx.clearRect(0,0,overlay.width,overlay.height);
+    if(points && points.length){
+      ctx.fillStyle = 'rgba(255, 210, 0, 0.35)';
+      for(const p of points){ ctx.fillRect(p.x, p.y, 2, 2); }
+    }
+    if(roiRect){
+      const x=Math.min(roiRect.x, roiRect.x+roiRect.w);
+      const y=Math.min(roiRect.y, roiRect.y+roiRect.h);
+      const w=Math.abs(roiRect.w), h=Math.abs(roiRect.h);
+      const ctx2 = ctx;
+      ctx2.strokeStyle='rgba(255,255,255,0.9)';
+      ctx2.setLineDash([6,4]);
+      ctx2.lineWidth=2;
+      ctx2.strokeRect(x,y,w,h);
+      ctx2.setLineDash([]);
+    }
+  }
+
+  function analyzeFrame(){
+    const vw = video.videoWidth, vh = video.videoHeight;
+    if(!vw || !vh) return;
+
+    const outW = 320;
+    const scale = outW / vw;
+    const outH = Math.round(vh * scale);
+    work.width = outW; work.height = outH;
+    wctx.drawImage(video, 0, 0, outW, outH);
+
+    const frame = wctx.getImageData(0,0,outW,outH);
+    const data = frame.data;
+
+    const Smin = parseInt(document.getElementById('sRange').value,10);
+    const Vmin = parseInt(document.getElementById('vRange').value,10);
+    const Hmin = 20, Hmax = 38;
+    const minCov = parseInt(document.getElementById('minCoverage').value,10)/100;
+
+    let roiPx = { x:0, y:0, w:outW, h:outH };
+    if(roi && document.getElementById('useRoi').checked){
+      const ovw=overlay.width, ovh=overlay.height;
+      const rx=Math.min(roi.x,roi.x+roi.w)/ovw;
+      const ry=Math.min(roi.y,roi.y+roi.h)/ovh;
+      const rw=Math.abs(roi.w)/ovw;
+      const rh=Math.abs(roi.h)/ovh;
+      roiPx = { x:Math.round(rx*outW), y:Math.round(ry*outH), w:Math.max(2,Math.round(rw*outW)), h:Math.max(2,Math.round(rh*outH)) };
+    }
+
+    let count=0, yellow=0;
+    let sumR=0,sumG=0,sumB=0;
+    let hueHist = new Array(180).fill(0);
+    const step=2;
+    const pts=[];
+    for(let y=roiPx.y; y<roiPx.y+roiPx.h; y+=step){
+      for(let x=roiPx.x; x<roiPx.x+roiPx.w; x+=step){
+        const i=(y*outW + x)*4;
+        const r=data[i], g=data[i+1], b=data[i+2];
+        const [h,s,v] = rgbToHsv(r,g,b);
+        count++;
+        if(h>=Hmin && h<=Hmax && s>=Smin && v>=Vmin){
+          yellow++;
+          sumR+=r; sumG+=g; sumB+=b; hueHist[h]++;
+          const ovx=(x/outW)*overlay.width, ovy=(y/outH)*overlay.height;
+          if(pts.length<4000) pts.push({x:ovx,y:ovy});
+        }
+      }
+    }
+    const cov = count? yellow/count : 0;
+    let isYellow=false, domHex='—', domHSV='—', shade='—', conf=0;
+    if(yellow>0){
+      let peak=20, best=-1;
+      for(let h=Hmin; h<=Hmax; h++){ if(hueHist[h]>best){ best=hueHist[h]; peak=h; } }
+      let n2=0, r2=0,g2=0,b2=0;
+      for(let y=roiPx.y; y<roiPx.y+roiPx.h; y+=step){
+        for(let x=roiPx.x; x<roiPx.x+roiPx.w; x+=step){
+          const i=(y*outW + x)*4;
+          const r=data[i], g=data[i+1], b=data[i+2];
+          const [h,s,v]=rgbToHsv(r,g,b);
+          if(h>=peak-4 && h<=peak+4 && s>=Smin && v>=Vmin){ r2+=r; g2+=g; b2+=b; n2++; }
+        }
+      }
+      const R=n2? Math.round(r2/n2) : Math.round(sumR/yellow);
+      const G=n2? Math.round(g2/n2) : Math.round(sumG/yellow);
+      const B=n2? Math.round(b2/n2) : Math.round(sumB/yellow);
+      domHex = rgbToHex(R,G,B);
+      const [h,s,v] = rgbToHsv(R,G,B);
+      domHSV = `(${h}, ${s}, ${v})`;
+      const nn = nearestNamedYellow(R,G,B);
+      shade = nn.name;
+      isYellow = (h>=Hmin && h<=Hmax && s>=Smin && v>=Vmin) && (cov>=minCov);
+      const closeness = Math.max(0, 1 - nn.dE/50);
+      conf = 0.6*cov + 0.4*closeness;
+    }
+
+    drawOverlay(pts, roi && document.getElementById('useRoi').checked ? roi : null);
+    document.getElementById('coverage').textContent = (cov*100).toFixed(1)+'%';
+    document.getElementById('hexCode').textContent = domHex;
+    document.getElementById('shadeName').textContent = shade;
+    if(domHex!=='—') document.getElementById('swatch').style.background = domHex;
+    document.getElementById('hsvDom').textContent = domHSV;
+    const pct = Math.max(0, Math.min(100, Math.round(conf*100)));
+    document.getElementById('confBar').style.width = pct+'%';
+    document.getElementById('confText').textContent = pct+'%';
+    if(isYellow){
+      statusBadge.textContent = 'YELLOW ✅';
+      statusBadge.style.background = 'rgba(52,211,153,0.15)';
+      statusBadge.style.borderColor = 'rgba(52,211,153,0.45)';
+    }else{
+      statusBadge.textContent = 'NOT YELLOW';
+      statusBadge.style.background = 'rgba(239,68,68,0.12)';
+      statusBadge.style.borderColor = 'rgba(239,68,68,0.35)';
+    }
+  }
+
+  function loop(ts){
+    if(!currentStream){ requestAnimationFrame(loop); return; }
+    // If fullscreen mode => clean camera only => pause analysis to save battery
+    if(!fsMode){
+      if(!lastT || ts - lastT > 80){ lastT = ts; analyzeFrame(); }
+    }
+    requestAnimationFrame(loop);
+  }
+
+  // Init labels
+  sVal.textContent = sRange.value; sVal2.textContent = sRange.value;
+  vVal.textContent = vRange.value; vVal2.textContent = vRange.value;
+  minCoverageLabel.textContent = minCoverage.value + '%';
+  sRange.addEventListener('input', e=>{ sVal.textContent = e.target.value; sVal2.textContent = e.target.value; });
+  vRange.addEventListener('input', e=>{ vVal.textContent = e.target.value; vVal2.textContent = e.target.value; });
+  minCoverage.addEventListener('input', e=>{ minCoverageLabel.textContent = e.target.value + '%'; });
+})();</script>
+</body>
+</html>
